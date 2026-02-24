@@ -1,0 +1,27 @@
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: benchmind-llm
+  namespace: benchmind
+  annotations:
+    serving.kserve.io/deploymentMode: RawDeployment
+spec:
+  predictor:
+    containers:
+      - name: llm
+        image: benchmind-llm:latest
+        resources:
+          requests:
+            cpu: "4"
+            memory: "16Gi"
+            nvidia.com/gpu: "1"
+          limits:
+            cpu: "8"
+            memory: "32Gi"
+            nvidia.com/gpu: "1"
+        env:
+          - name: MODEL_PATH
+            value: /models/llama-hockey-lora
+        ports:
+          - containerPort: 8080
+            protocol: TCP

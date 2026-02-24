@@ -1,0 +1,66 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "notebooks/**"
+      - "*.md"
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    strategy:
+      matrix:
+        service: [api, dashboard]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push Docker image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build -f docker/Dockerfile.${{ matrix.service }} -t $ECR_REGISTRY/benchmind-${{ matrix.service }}:$IMAGE_TAG .
+          docker push $ECR_REGISTRY/benchmind-${{ matrix.service }}:$IMAGE_TAG
+          docker tag $ECR_REGISTRY/benchmind-${{ matrix.service }}:$IMAGE_TAG $ECR_REGISTRY/benchmind-${{ matrix.service }}:latest
+          docker push $ECR_REGISTRY/benchmind-${{ matrix.service }}:latest
+
+  deploy-staging:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    environment: staging
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Update EKS kubeconfig
+        run: aws eks update-kubeconfig --name benchmind-cluster --region us-east-1
+
+      - name: Deploy to staging
+        run: |
+          kubectl set image deployment/benchmind-api benchmind-api=${{ steps.login-ecr.outputs.registry }}/benchmind-api:${{ github.sha }} -n benchmind-staging
+          kubectl set image deployment/benchmind-dashboard benchmind-dashboard=${{ steps.login-ecr.outputs.registry }}/benchmind-dashboard:${{ github.sha }} -n benchmind-staging
+          kubectl rollout status deployment/benchmind-api -n benchmind-staging --timeout=300s

@@ -1,0 +1,58 @@
+name: Train Model
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Model to train"
+        required: true
+        default: "xg"
+        type: choice
+        options:
+          - xg
+          - embeddings
+          - all
+      optuna_trials:
+        description: "Number of Optuna trials"
+        required: false
+        default: "50"
+        type: string
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Poetry
+        uses: snok/install-poetry@v1
+        with:
+          version: "1.8.3"
+          virtualenvs-create: true
+          virtualenvs-in-project: true
+
+      - name: Install dependencies
+        run: poetry install --no-interaction
+
+      - name: Pull data with DVC
+        run: poetry run dvc pull
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+
+      - name: Run training pipeline
+        run: poetry run python scripts/run_training.py --model ${{ inputs.model }} --optuna-trials ${{ inputs.optuna_trials }}
+        env:
+          MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI }}
+
+      - name: Run evaluation
+        run: poetry run python scripts/evaluate_all.py
+        env:
+          MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI }}

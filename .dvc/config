@@ -1,0 +1,7 @@
+[core]
+    remote = local
+[remote "local"]
+    url = /tmp/benchmind-dvc-storage
+[remote "s3"]
+    url = s3://benchmind-data/dvc
+    endpointurl = http://localhost:9000

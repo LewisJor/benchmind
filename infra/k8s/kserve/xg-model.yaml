@@ -1,0 +1,19 @@
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: benchmind-xg
+  namespace: benchmind
+spec:
+  predictor:
+    model:
+      modelFormat:
+        name: xgboost
+      storageUri: "s3://benchmind-models/xg/production"
+      resources:
+        requests:
+          cpu: "1"
+          memory: "2Gi"
+        limits:
+          cpu: "2"
+          memory: "4Gi"
+  # canaryTrafficPercent: 10

@@ -1,0 +1,99 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: benchmind-postgres
+    environment:
+      POSTGRES_USER: benchmind
+      POSTGRES_PASSWORD: benchmind
+      POSTGRES_DB: benchmind
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U benchmind"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  minio:
+    image: minio/minio:latest
+    container_name: benchmind-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  minio-setup:
+    image: minio/mc:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 minioadmin minioadmin;
+      mc mb --ignore-existing local/benchmind-data;
+      mc mb --ignore-existing local/benchmind-models;
+      mc mb --ignore-existing local/benchmind-mlflow;
+      exit 0;
+      "
+
+  mlflow:
+    build:
+      context: ../mlflow
+      dockerfile: Dockerfile.mlflow
+    container_name: benchmind-mlflow
+    env_file:
+      - ../mlflow/mlflow.env
+    ports:
+      - "5000:5000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio-setup:
+        condition: service_completed_successfully
+
+  api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.api
+    container_name: benchmind-api
+    env_file:
+      - ../.env
+    environment:
+      BENCHMIND_DATABASE_URL: postgresql://benchmind:benchmind@postgres:5432/benchmind
+      BENCHMIND_S3_ENDPOINT_URL: http://minio:9000
+      BENCHMIND_MLFLOW_TRACKING_URI: http://mlflow:5000
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    profiles:
+      - full
+
+  dashboard:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.dashboard
+    container_name: benchmind-dashboard
+    ports:
+      - "8501:8501"
+    depends_on:
+      - api
+    profiles:
+      - full
+
+volumes:
+  postgres_data:
+  minio_data:

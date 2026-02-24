@@ -1,0 +1,13 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: benchmind-api
+  namespace: benchmind
+spec:
+  selector:
+    matchLabels:
+      app: benchmind-api
+  endpoints:
+    - port: http
+      path: /api/v1/health
+      interval: 30s
